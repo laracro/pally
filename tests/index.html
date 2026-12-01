@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pally tests</title>
+    <style>
+      body { font: 15px/1.5 system-ui, sans-serif; margin: 24px; background: #fff; color: #222; }
+      @media (prefers-color-scheme: dark) { body { background: #17171f; color: #eee; } }
+      .pass { color: #1f9d63; } .fail { color: #d64553; font-weight: 700; }
+      pre { white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <h1>Pally tests</h1>
+    <div id="summary"></div>
+    <ul id="results"></ul>
+    <script type="module" src="./tests.js"></script>
+  </body>
+</html>
