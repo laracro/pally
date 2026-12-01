@@ -1,0 +1,273 @@
+// Web UI. Renders the whole screen from state on every change (simple and
+// easy to follow); game rules live in src/core/.
+
+import { LANGUAGES, LANGUAGE_IDS } from '../data/languages.js';
+import { dayKey, msUntilNextDay, formatCountdown } from '../core/date.js';
+import { stageProgress, STAGES } from '../core/levels.js';
+import { ensureSession, currentCard, submitAnswer, currentStreak, wordCount, XP_HARD } from '../core/game.js';
+import { loadAppState, saveAppState, createAppState } from '../storage.js';
+import { renderPally } from './pally.js';
+
+const root = document.getElementById('app');
+const params = new URLSearchParams(location.search);
+const isDev = ['localhost', '127.0.0.1'].includes(location.hostname) || params.has('dev');
+
+let app = loadAppState(LANGUAGE_IDS);
+/** Transient UI state (not saved): the result of the last correct answer. */
+let feedback = null;
+
+const today = () => dayKey(new Date(), app.devDayOffset || 0);
+const lang = () => LANGUAGES[app.activeLanguage];
+const langState = () => app.languages[app.activeLanguage];
+
+function setLangState(next) {
+  app = { ...app, languages: { ...app.languages, [app.activeLanguage]: next } };
+  saveAppState(app);
+}
+
+function refreshSession() {
+  setLangState(ensureSession(langState(), lang().words, today()));
+}
+
+const esc = (s) =>
+  String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+const findWord = (id) => lang().words.find((w) => w.id === id);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+function termHtml(word) {
+  const article = word.article ? `<span class="article">${esc(word.article)}${word.article.endsWith('’') ? '' : ' '}</span>` : '';
+  return `${article}${esc(word.term)}`;
+}
+
+// ---------- Rendering ----------
+
+function render() {
+  const L = lang();
+  const S = langState();
+  const count = wordCount(S);
+  const prog = stageProgress(S.xp);
+  const streak = currentStreak(S.streak, today());
+
+  root.style.setProperty('--lang', L.palette.body);
+  root.style.setProperty('--lang-shade', L.palette.shade);
+  root.style.setProperty('--lang-accent', L.palette.accent);
+
+  root.innerHTML = `
+    <header class="topbar">
+      <div class="brand">Pally</div>
+      <nav class="lang-tabs" aria-label="Language">
+        ${LANGUAGE_IDS.map((id) => {
+          const l = LANGUAGES[id];
+          const on = id === app.activeLanguage;
+          return `<button class="lang-tab" data-action="lang" data-lang="${id}" aria-pressed="${on}"
+            style="--tab:${l.palette.body}">${esc(l.nativeName)}</button>`;
+        }).join('')}
+      </nav>
+      <div class="streak" title="Days in a row you've played ${esc(L.name)}">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-6 1-9.5z"/></svg>
+        <span>${streak}</span><span class="streak-label">day streak</span>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="panel pally-panel" aria-label="Your Pally">
+        <div class="pally-figure ${feedback?.evolved ? 'evolving' : ''}">
+          ${renderPally(prog.index, L.palette, `Pally, ${prog.stage.name}`)}
+        </div>
+        <div class="level-row">
+          <span class="level-chip">Level ${prog.index + 1}</span>
+          <span class="stage-name">${esc(prog.stage.name)}</span>
+        </div>
+        <p class="blurb">${esc(prog.stage.blurb)}</p>
+        <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(prog.fraction * 100)}">
+          <div class="progress-fill" style="width:${prog.fraction * 100}%"></div>
+        </div>
+        <div class="progress-label">
+          ${prog.next ? `${prog.remaining} XP until <strong>${esc(prog.next.name)}</strong>` : 'Fully evolved'}
+        </div>
+        <ol class="stage-track" aria-label="Evolution stages">
+          ${STAGES.map((s, i) => `<li class="${i <= prog.index ? 'reached' : ''}" title="${esc(s.name)}: ${s.min} XP"></li>`).join('')}
+        </ol>
+        <dl class="stats">
+          <div><dt>XP</dt><dd>${S.xp}</dd></div>
+          <div><dt>Words</dt><dd>${count}</dd></div>
+          <div><dt>Best run</dt><dd>${S.bestRun}</dd></div>
+        </dl>
+      </section>
+
+      <section class="panel card-panel" aria-live="polite">
+        ${renderCardArea()}
+      </section>
+
+      <section class="panel dictionary-panel">
+        <div class="section-head">
+          <h2>Your ${esc(L.name)} dictionary</h2>
+          <span class="muted">${count} of ${L.words.length} words</span>
+        </div>
+        ${renderDictionary()}
+      </section>
+    </main>
+
+    ${isDev ? `
+      <footer class="devbar">
+        <span>Dev tools · today is ${today()}${app.devDayOffset ? ` (+${app.devDayOffset}d)` : ''}</span>
+        <button data-action="dev-tomorrow">Skip to tomorrow</button>
+        <button data-action="dev-reset">Reset all progress</button>
+      </footer>` : ''}
+  `;
+
+  const focusTarget = root.querySelector('[data-autofocus]');
+  if (focusTarget) focusTarget.focus({ preventScroll: true });
+}
+
+function renderCardArea() {
+  const S = langState();
+  const session = S.session;
+
+  const runMeta = (n) =>
+    `<span class="run">Run <strong>${n}</strong><span class="muted"> · best ${S.bestRun}</span></span>`;
+
+  if (feedback) {
+    const { card, result, matched, evolved, gained, isNewWord, run, newRecord } = feedback;
+    const others = card.word.answers.filter((a) => a !== matched);
+    const newStage = stageProgress(S.xp).stage.name;
+    return `
+      <div class="card-meta"><span class="badge ok">${result === 'close' ? 'Close enough' : 'Correct'} · +${gained} XP</span>
+        ${runMeta(run)}</div>
+      <div class="flashcard flipped ${card.hard ? 'hard' : ''}">
+        <div class="term">${termHtml(card.word)}</div>
+        <div class="meaning">${esc(matched)}</div>
+        ${others.length ? `<div class="also">also: ${others.map(esc).join(', ')}</div>` : ''}
+        ${isNewWord ? `<div class="added">Added to your dictionary</div>` : ''}
+      </div>
+      ${evolved ? `<div class="evolve-banner">Pally evolved into a <strong>${esc(newStage)}</strong>!</div>` : ''}
+      ${newRecord && !evolved ? `<div class="evolve-banner">New best run!</div>` : ''}
+      <button class="primary" data-action="next" data-autofocus>Next word</button>`;
+  }
+
+  if (!session || session.status === 'complete') {
+    return `
+      <div class="card-meta"><span class="badge">Done for today</span></div>
+      <div class="flashcard calm">
+        <div class="calm-title">No more words yet</div>
+        <p>More words are coming soon.</p>
+      </div>
+      ${countdownHtml('Next word of the day in')}`;
+  }
+
+  if (session.status === 'locked') {
+    const word = findWord(session.missed.wordId);
+    const run = session.index;
+    const record = run > 0 && run === S.bestRun;
+    return `
+      <div class="card-meta"><span class="badge miss">Run over</span>${runMeta(run)}</div>
+      <div class="flashcard missed">
+        <div class="term">${termHtml(word)}</div>
+        <div class="you-typed">You wrote <em>${esc(session.missed.input || '(nothing)')}</em></div>
+        <div class="meaning">${esc(word.answers[0])}</div>
+        ${word.answers.length > 1 ? `<div class="also">also: ${word.answers.slice(1).map(esc).join(', ')}</div>` : ''}
+      </div>
+      <p class="rest-note">
+        Today’s run: <strong>${plural(run, 'correct answer')}</strong>, +${session.xp} XP${record ? ' · your best yet!' : ''}.<br/>
+        Pally needs a rest. Try again tomorrow.
+      </p>
+      ${countdownHtml('Back in')}`;
+  }
+
+  const card = currentCard(S, lang().words);
+  const label = card.isWordOfTheDay
+    ? 'Word of the day'
+    : card.hard
+      ? `Hard word · +${XP_HARD} XP`
+      : card.kind === 'review'
+        ? 'Review'
+        : 'New word';
+  const badgeClass = card.isWordOfTheDay ? 'wotd' : card.hard ? 'hard' : '';
+  return `
+    <div class="card-meta"><span class="badge ${badgeClass}">${label}</span>${runMeta(session.index)}</div>
+    <div class="flashcard ${card.hard ? 'hard' : ''}">
+      <div class="term" lang="${app.activeLanguage}">${termHtml(card.word)}</div>
+      <div class="pos">${esc(card.word.pos)}</div>
+    </div>
+    <form class="answer-form" id="answer-form" autocomplete="off">
+      <label for="answer" class="sr-only">English translation</label>
+      <input id="answer" name="answer" type="text" lang="en" placeholder="Type it in English"
+        autocapitalize="off" autocorrect="off" spellcheck="false" data-autofocus />
+      <button class="primary" type="submit">Check</button>
+    </form>
+    <p class="hint">Keep going as long as you can. One wrong answer ends today’s run.</p>`;
+}
+
+function countdownHtml(label) {
+  return `<div class="countdown">${label} <strong data-countdown>${formatCountdown(msUntilNextDay())}</strong></div>`;
+}
+
+function renderDictionary() {
+  const S = langState();
+  const entries = lang().words
+    .filter((w) => S.dictionary[w.id])
+    .sort((a, b) => S.dictionary[b.id].learnedOn.localeCompare(S.dictionary[a.id].learnedOn));
+  if (!entries.length) {
+    return `<p class="muted empty">Empty for now. Get the word of the day right to add your first word.</p>`;
+  }
+  return `<ul class="dict-list">
+    ${entries.map((w) => `<li><span class="dict-term" lang="${app.activeLanguage}">${termHtml(w)}${w.hard ? ' <span class="tag-hard">hard</span>' : ''}</span>
+      <span class="dict-meaning">${w.answers.map(esc).join(', ')}</span></li>`).join('')}
+  </ul>`;
+}
+
+// ---------- Events ----------
+
+root.addEventListener('submit', (e) => {
+  if (e.target.id !== 'answer-form') return;
+  e.preventDefault();
+  const input = e.target.answer.value;
+  if (!input.trim()) return;
+  const { state, outcome } = submitAnswer(langState(), lang().words, input, today());
+  setLangState(state);
+  feedback = outcome && outcome.result !== 'wrong' ? outcome : null;
+  render();
+});
+
+root.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-action]');
+  if (!el) return;
+  switch (el.dataset.action) {
+    case 'lang':
+      app = { ...app, activeLanguage: el.dataset.lang };
+      feedback = null;
+      refreshSession();
+      break;
+    case 'next':
+      feedback = null;
+      break;
+    case 'dev-tomorrow':
+      app = { ...app, devDayOffset: (app.devDayOffset || 0) + 1 };
+      feedback = null;
+      refreshSession();
+      break;
+    case 'dev-reset':
+      if (!confirm('Reset all Pally progress in every language?')) return;
+      app = createAppState(LANGUAGE_IDS);
+      feedback = null;
+      refreshSession();
+      break;
+  }
+  render();
+});
+
+// Tick the countdown, and roll over to a new session at midnight.
+setInterval(() => {
+  if (langState().session?.day !== today()) {
+    feedback = null;
+    refreshSession();
+    render();
+    return;
+  }
+  const text = formatCountdown(msUntilNextDay());
+  root.querySelectorAll('[data-countdown]').forEach((el) => (el.textContent = text));
+}, 1000);
+
+refreshSession();
+render();
