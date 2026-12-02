@@ -6,6 +6,8 @@ Your Pally evolves as your dictionary grows: Egg, Hatchling, Sprout, Explorer, S
 
 Languages: Portuguese and French (each with its own Pally and progress).
 
+**▶ Play it: https://laracro.github.io/pally/**
+
 ## Run it
 
 No build step and no dependencies. From this folder:
