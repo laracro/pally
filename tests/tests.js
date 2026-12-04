@@ -6,7 +6,8 @@ import {
   createLanguageState, ensureSession, submitAnswer, currentCard,
   currentStreak, wordCount, XP_HARD, NEW_WORD_WINDOW,
 } from '../src/core/game.js';
-import { LANGUAGES } from '../src/data/languages.js';
+import { LANGUAGES, COURSES, COURSE_IDS, SPEAKER_IDS, coursesFor } from '../src/data/languages.js';
+import { STRINGS } from '../src/ui/i18n.js';
 import { buildShareText, runSquares, sessionCards, shortDate } from '../src/core/share.js';
 
 const results = [];
@@ -216,6 +217,69 @@ test('share: text from a real locked run, without revealing words', () => {
     if (text.includes(w.term)) throw new Error(`share text leaks ${w.term}`);
   }
   eq(buildShareText({ languageName: 'X', day: D1, run: 0, xp: 0, cards: [], stageName: 'Egg', level: 1, url: '' }).includes('is an Egg'), true);
+});
+
+test('answers in other languages: articles optional, apostrophes and œ forgiven', () => {
+  eq(checkAnswer('casa', ['a casa'], 'pt').result, 'correct');
+  eq(checkAnswer('A Casa', ['a casa'], 'pt').result, 'correct');
+  eq(checkAnswer("l'eau", ['l’eau'], 'fr').result, 'correct');
+  eq(checkAnswer('eau', ['l’eau'], 'fr').result, 'correct');
+  eq(checkAnswer('coeur', ['le cœur'], 'fr').result, 'correct');
+  eq(checkAnswer('asseoir', ['s’asseoir'], 'fr').result, 'correct');
+  eq(checkAnswer('agua', ['el agua'], 'es').result, 'correct');
+  eq(checkAnswer('perro', ['el gato'], 'es').result, 'wrong');
+  eq(checkAnswer("o'clock", ['oclock']).result, 'correct', 'English still joins apostrophes:');
+});
+
+test('speakers of each language get an English course', () => {
+  eq(coursesFor('en'), ['pt', 'fr', 'es']);
+  for (const id of ['pt', 'fr', 'es']) {
+    eq(coursesFor(id), [`en-${id}`]);
+    const c = COURSES[`en-${id}`];
+    eq([c.speaker, c.target], [id, 'en']);
+    eq(new Set(c.words.map((w) => w.id)).size, c.words.length, `${id}: ids unique:`);
+    eq(c.words.every((w) => w.answers.length && w.answerLang === id), true);
+    eq(c.words.filter((w) => w.hard).length > 50, true, `${id}: has hard words:`);
+  }
+  const house = COURSES['en-pt'].words.find((w) => w.term === 'house');
+  eq(house.answers.includes('a casa'), true);
+  eq(SPEAKER_IDS, ['en', 'pt', 'fr', 'es']);
+});
+
+test('a Portuguese speaker plays English cards and answers in Portuguese', () => {
+  const words = COURSES['en-pt'].words;
+  let s = ensureSession(createLanguageState(), words, D1);
+  const card = currentCard(s, words);
+  eq(card.word.answerLang, 'pt');
+  const bare = card.word.answers[0].replace(/^(o|a|os|as) /, '');
+  const r = submitAnswer(s, words, bare, D1);
+  eq(r.outcome.result, 'correct', `"${bare}" for "${card.word.term}":`);
+  s = submitAnswer(r.state, words, 'banana', D1).state;
+  eq(s.session.status, 'locked');
+  eq(new Set(COURSE_IDS).size, 6);
+});
+
+test('every interface language has every text, stage and part of speech', () => {
+  const keys = Object.keys(STRINGS.en).sort();
+  const pos = [...new Set(Object.values(LANGUAGES).flatMap((L) => L.words.map((w) => w.pos)))];
+  for (const [id, t] of Object.entries(STRINGS)) {
+    eq(Object.keys(t).sort(), keys, `${id} keys:`);
+    eq(t.stages.length, 6, `${id} stages:`);
+    eq(pos.every((p) => t.pos[p]), true, `${id} parts of speech:`);
+    eq(SPEAKER_IDS.every((s) => t.languageNames[s]), true, `${id} language names:`);
+    eq(typeof t.correctAnswers(2), 'string');
+  }
+});
+
+test('share text in Portuguese', () => {
+  const text = buildShareText({
+    languageName: 'Inglês', day: D1, run: 2, xp: 2,
+    cards: [{ hard: false, missed: false }, { hard: false, missed: false }, { hard: false, missed: true }],
+    stageName: 'Filhote', level: 2, url: 'https://example.com/pally/?speak=pt', labels: STRINGS.pt.shareLabels,
+  });
+  const lines = text.split('\n');
+  eq(lines[0].startsWith('Pally · Inglês · 1'), true, lines[0]);
+  eq(lines.slice(1), ['Sequência: 2 acertos · +2 XP', '🟩🟩🟥', 'Meu Pally: Filhote (nível 2)', 'Consegue me superar? https://example.com/pally/?speak=pt']);
 });
 
 test('every word has an id, term and at least one answer; lists are big enough', () => {
