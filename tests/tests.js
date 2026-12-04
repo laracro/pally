@@ -118,12 +118,12 @@ test('correct answer adds the word, earns XP and advances', () => {
   eq(state.session.status, 'playing');
 });
 
-test('runs are endless: 400 correct answers in a row keep going', () => {
+test('runs are endless: 600 correct answers in a row keep going', () => {
   let s = ensureSession(createLanguageState(), words, D1);
-  s = play(s, 400, D1);
+  s = play(s, 600, D1);
   eq(s.session.status, 'playing');
-  eq(s.session.index, 400);
-  eq(s.bestRun, 400);
+  eq(s.session.index, 600);
+  eq(s.bestRun, 600);
   eq(wordCount(s), words.length, 'every word learned along the way:');
 });
 
