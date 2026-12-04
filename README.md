@@ -6,6 +6,12 @@ Your Pally evolves as your dictionary grows: Egg, Hatchling, Sprout, Explorer, S
 
 Languages: Portuguese, French and Spanish (each with its own Pally and progress).
 
+**Pick the language you speak** with "I speak" at the top. English speakers learn Portuguese,
+French or Spanish. Portuguese, French and Spanish speakers learn English: they see an English
+word and answer in their own language, and the whole game switches to their language.
+The first visit follows the browser's language, and a link can choose it:
+https://laracro.github.io/pally/?speak=pt (also `fr`, `es`).
+
 **▶ Play it: https://laracro.github.io/pally/**
 
 ## Run it
@@ -47,16 +53,20 @@ src/core/             game rules: pure JS, no DOM (reusable in a mobile app)
   answer.js           answer normalisation and typo tolerance
   levels.js           evolution stages and thresholds
   date.js, random.js  day keys, seeded shuffle
-src/data/             word lists (pt.js, fr.js, es.js) and language registry
+src/data/             word lists (pt.js, fr.js, es.js); languages.js builds the courses
+                      (pt, fr, es, plus en-pt, en-fr, en-es: the same lists turned around)
 src/storage.js        localStorage persistence (swap for mobile)
-src/ui/               web UI: app.js (screens), pally.js (character SVG), styles.css
+src/ui/               web UI: app.js (screens), i18n.js (interface text per language),
+                      pally.js (character SVG), styles.css
 tests/                in-browser tests for src/core
 ```
 
 ## Extending
 
 - **More words:** append rows to `words` (regular) or `hard` in `src/data/pt.js`, `fr.js` or `es.js`.
-- **New language:** add `src/data/<code>.js` exporting `words` and `hard`, plus an entry in `src/data/languages.js`.
+- **New language:** add `src/data/<code>.js` exporting `words` and `hard`, an entry in
+  `src/data/languages.js`, and its interface text in `src/ui/i18n.js` (a test checks nothing is missing).
+  Words added to a list show up in both directions automatically.
 - **New evolution stage:** add to `STAGES` in `src/core/levels.js` and draw it in `src/ui/pally.js`.
 
 ## Toward mobile
