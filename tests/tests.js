@@ -89,6 +89,24 @@ test('new words come in a different order each day, easy words first', () => {
   eq(runs.every((r) => early.has(r[0])), true, 'a new player starts on an easy word:');
 });
 
+test('each language deals its own order of meanings', () => {
+  const meanings = (langWords, day) => {
+    let s = ensureSession(createLanguageState(), langWords, day);
+    const out = [];
+    for (let i = 0; i < 6; i++) {
+      const card = currentCard(s, langWords);
+      out.push(card.word.answers[0]);
+      s = submitAnswer(s, langWords, card.word.answers[0], day).state;
+    }
+    return out.join();
+  };
+  for (let d = 0; d < 5; d++) {
+    const day = addDays(D1, d);
+    const runs = Object.values(LANGUAGES).map((L) => meanings(L.words, day));
+    eq(new Set(runs).size, runs.length, `${day}: languages share a sequence:`);
+  }
+});
+
 test('correct answer adds the word, earns XP and advances', () => {
   const s = ensureSession(createLanguageState(), words, D1);
   const { state, outcome } = submitAnswer(s, words, currentCard(s, words).word.answers[0], D1);
