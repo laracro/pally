@@ -2,6 +2,7 @@
 // version would swap this file for AsyncStorage or similar.
 
 import { createLanguageState } from './core/game.js';
+import { newPlayerId } from './leaderboard.js';
 
 // v2: endless runs + XP. Bump this when the saved shape changes incompatibly.
 const KEY = 'pally:v2';
@@ -11,6 +12,10 @@ export function createAppState(languageIds) {
     version: 1,
     activeLanguage: languageIds[0],
     devDayOffset: 0, // dev tool: pretend it's N days later
+    // Leaderboard identity: a random id for this browser and the chosen nickname.
+    player: { id: newPlayerId(), nickname: '' },
+    // Best run already sent to the leaderboard, per language.
+    submitted: {},
     languages: Object.fromEntries(languageIds.map((id) => [id, createLanguageState()])),
   };
 }
