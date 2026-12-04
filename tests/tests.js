@@ -4,9 +4,10 @@ import { dayKey, addDays } from '../src/core/date.js';
 import { stageIndexFor, stageProgress } from '../src/core/levels.js';
 import {
   createLanguageState, ensureSession, submitAnswer, currentCard,
-  currentStreak, wordCount, XP_HARD,
+  currentStreak, wordCount, XP_HARD, NEW_WORD_WINDOW,
 } from '../src/core/game.js';
 import { LANGUAGES } from '../src/data/languages.js';
+import { buildShareText, runSquares, sessionCards, shortDate } from '../src/core/share.js';
 
 const results = [];
 function test(name, fn) {
@@ -65,12 +66,32 @@ test('run starts with the word of the day', () => {
   const s = ensureSession(createLanguageState(), words, D1);
   const card = currentCard(s, words);
   eq(card.isWordOfTheDay, true);
-  eq(card.word.term, 'casa');
+  eq(card.word.hard, false);
+  eq(currentCard(ensureSession(createLanguageState(), words, D1), words).word.term, card.word.term, 'same day, same word:');
+});
+
+test('new words come in a different order each day, easy words first', () => {
+  const firstWords = (day) => {
+    let s = ensureSession(createLanguageState(), words, day);
+    const terms = [];
+    for (let i = 0; i < 6; i++) {
+      const card = currentCard(s, words);
+      terms.push(card.word.term);
+      s = submitAnswer(s, words, card.word.answers[0], day).state;
+    }
+    return terms;
+  };
+  const days = Array.from({ length: 5 }, (_, i) => addDays(D1, i));
+  const runs = days.map(firstWords);
+  eq(new Set(runs.map((r) => r[0])).size > 1, true, 'word of the day varies by day:');
+  eq(new Set(runs.map((r) => r.join())).size, days.length, 'every day deals its own sequence:');
+  const early = new Set(words.filter((w) => !w.hard).slice(0, NEW_WORD_WINDOW).map((w) => w.term));
+  eq(runs.every((r) => early.has(r[0])), true, 'a new player starts on an easy word:');
 });
 
 test('correct answer adds the word, earns XP and advances', () => {
   const s = ensureSession(createLanguageState(), words, D1);
-  const { state, outcome } = submitAnswer(s, words, 'house', D1);
+  const { state, outcome } = submitAnswer(s, words, currentCard(s, words).word.answers[0], D1);
   eq(outcome.result, 'correct');
   eq(outcome.gained, 1);
   eq(wordCount(state), 1);
@@ -145,6 +166,38 @@ test('streak counts consecutive days and resets after a gap', () => {
   s = play(ensureSession(s, words, d2), 1, d2);
   eq(currentStreak(s.streak, d2), 2);
   eq(currentStreak(s.streak, addDays(D1, 4)), 0);
+});
+
+test('share: squares show correct, hard and the miss, 10 per row', () => {
+  const cards = [
+    ...Array.from({ length: 11 }, (_, i) => ({ hard: i % 3 === 2, missed: false })),
+    { hard: false, missed: true },
+  ];
+  eq(runSquares(cards), '🟩🟩🟪🟩🟩🟪🟩🟩🟪🟩\n🟩🟥');
+  eq(runSquares(Array.from({ length: 65 }, () => ({ hard: false, missed: false }))).split('\n')[0], '…5 more');
+});
+
+test('share: text from a real locked run, without revealing words', () => {
+  let s = play(ensureSession(createLanguageState(), words, D1), 3, D1);
+  s = submitAnswer(s, words, 'banana', D1).state;
+  const cards = sessionCards(s.session, words);
+  eq(cards.map((c) => [c.hard, c.missed]), [[false, false], [false, false], [true, false], [false, true]]);
+  const text = buildShareText({
+    languageName: 'Portuguese', day: D1, run: 3, xp: 5, cards,
+    stageName: 'Hatchling', level: 2, url: 'https://example.com/pally/',
+  });
+  eq(text, [
+    `Pally · Portuguese · ${shortDate(D1)}`,
+    'Run: 3 correct · +5 XP',
+    '🟩🟩🟪🟥',
+    'Pally is a Hatchling (Level 2)',
+    'Can you beat it? https://example.com/pally/',
+  ].join('\n'));
+  for (const id of s.session.seen) {
+    const w = words.find((x) => x.id === id);
+    if (text.includes(w.term)) throw new Error(`share text leaks ${w.term}`);
+  }
+  eq(buildShareText({ languageName: 'X', day: D1, run: 0, xp: 0, cards: [], stageName: 'Egg', level: 1, url: '' }).includes('is an Egg'), true);
 });
 
 test('every word has an id, term and at least one answer; lists are big enough', () => {
