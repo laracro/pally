@@ -7,10 +7,16 @@ import { newPlayerId } from './leaderboard.js';
 // v2: endless runs + XP. Bump this when the saved shape changes incompatibly.
 const KEY = 'pally:v2';
 
-export function createAppState(languageIds) {
+/**
+ * @param {string[]} languageIds course ids (progress is kept per course)
+ * @param {string} [speaker] the language the player answers in
+ * @param {string} [activeLanguage] course to open first
+ */
+export function createAppState(languageIds, speaker = 'en', activeLanguage = languageIds[0]) {
   return {
     version: 1,
-    activeLanguage: languageIds[0],
+    speaker,
+    activeLanguage,
     devDayOffset: 0, // dev tool: pretend it's N days later
     // Leaderboard identity: a random id for this browser and the chosen nickname.
     player: { id: newPlayerId(), nickname: '' },
@@ -20,14 +26,19 @@ export function createAppState(languageIds) {
   };
 }
 
-export function loadAppState(languageIds) {
-  const fresh = createAppState(languageIds);
+/**
+ * Saved progress, or a fresh start for `defaults` (first visit only).
+ * Saves from before speakers existed were English speakers.
+ */
+export function loadAppState(languageIds, defaults = {}) {
+  const fresh = createAppState(languageIds, defaults.speaker, defaults.activeLanguage);
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return fresh;
     const saved = JSON.parse(raw);
     return {
       ...fresh,
+      speaker: 'en',
       ...saved,
       activeLanguage: languageIds.includes(saved.activeLanguage) ? saved.activeLanguage : fresh.activeLanguage,
       languages: { ...fresh.languages, ...saved.languages },
