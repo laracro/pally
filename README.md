@@ -4,7 +4,7 @@ A word-of-the-day flashcard game. Translate each word into English: get it
 right and it joins your dictionary, get it wrong and you wait until tomorrow.
 Your Pally evolves as your dictionary grows: Egg, Hatchling, Sprout, Explorer, Scholar, Sage.
 
-Languages: Portuguese and French (each with its own Pally and progress).
+Languages: Portuguese, French and Spanish (each with its own Pally and progress).
 
 **▶ Play it: https://laracro.github.io/pally/**
 
@@ -43,7 +43,7 @@ src/core/             game rules: pure JS, no DOM (reusable in a mobile app)
   answer.js           answer normalisation and typo tolerance
   levels.js           evolution stages and thresholds
   date.js, random.js  day keys, seeded shuffle
-src/data/             word lists (pt.js, fr.js) and language registry
+src/data/             word lists (pt.js, fr.js, es.js) and language registry
 src/storage.js        localStorage persistence (swap for mobile)
 src/ui/               web UI: app.js (screens), pally.js (character SVG), styles.css
 tests/                in-browser tests for src/core
@@ -51,7 +51,7 @@ tests/                in-browser tests for src/core
 
 ## Extending
 
-- **More words:** append rows to `words` (regular) or `hard` in `src/data/pt.js` / `src/data/fr.js`.
+- **More words:** append rows to `words` (regular) or `hard` in `src/data/pt.js`, `fr.js` or `es.js`.
 - **New language:** add `src/data/<code>.js` exporting `words` and `hard`, plus an entry in `src/data/languages.js`.
 - **New evolution stage:** add to `STAGES` in `src/core/levels.js` and draw it in `src/ui/pally.js`.
 
