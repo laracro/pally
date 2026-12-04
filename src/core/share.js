@@ -1,0 +1,51 @@
+// Spoiler-free summary of a finished run, for sharing (like a Wordle grid).
+// Pure: the UI decides whether to copy it or open the share sheet.
+
+export const SQUARE = { correct: '🟩', hard: '🟪', miss: '🟥' };
+export const SQUARES_PER_ROW = 10;
+export const MAX_SQUARES = 60;
+
+/** 'correct' | 'hard' | 'miss', for a card from sessionCards */
+export const cardKind = (c) => (c.missed ? 'miss' : c.hard ? 'hard' : 'correct');
+
+/**
+ * @param {{ hard: boolean, missed: boolean }[]} cards in the order they were played
+ */
+export function runSquares(cards) {
+  const shown = cards.length > MAX_SQUARES ? cards.slice(-MAX_SQUARES) : cards;
+  const squares = shown.map((c) => SQUARE[cardKind(c)]);
+  const rows = [];
+  for (let i = 0; i < squares.length; i += SQUARES_PER_ROW) {
+    rows.push(squares.slice(i, i + SQUARES_PER_ROW).join(''));
+  }
+  if (cards.length > MAX_SQUARES) rows.unshift(`…${cards.length - MAX_SQUARES} more`);
+  return rows.join('\n');
+}
+
+/** "2026-12-03" → "3 Dec" */
+export function shortDate(dayKey) {
+  const [y, m, d] = dayKey.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+
+/**
+ * Cards of today's run from session state: every card seen, the last one
+ * missed if the run ended on a wrong answer.
+ */
+export function sessionCards(session, words) {
+  const byId = new Map(words.map((w) => [w.id, w]));
+  return session.seen.map((id, i) => ({
+    hard: Boolean(byId.get(id)?.hard),
+    missed: session.status === 'locked' && i === session.seen.length - 1,
+  }));
+}
+
+export function buildShareText({ languageName, day, run, xp, cards, stageName, level, url }) {
+  return [
+    `Pally · ${languageName} · ${shortDate(day)}`,
+    `Run: ${run} correct · +${xp} XP`,
+    runSquares(cards),
+    `Pally is ${/^[aeiou]/i.test(stageName) ? 'an' : 'a'} ${stageName} (Level ${level})`,
+    `Can you beat it? ${url}`,
+  ].join('\n');
+}

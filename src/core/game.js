@@ -19,6 +19,9 @@ export const HARD_EVERY = 3; // cards 3, 6, 9, … are hard
 export const REVIEW_EVERY = 5; // cards 5, 10, 15, … are reviews (unless that slot is hard)
 export const XP_NORMAL = 1;
 export const XP_HARD = 3;
+// New words come from the next NEW_WORD_WINDOW unlearned words of a list, picked
+// by the day's seed: the order changes daily but easy words still come first.
+export const NEW_WORD_WINDOW = 30;
 
 /**
  * @typedef {{ id: string, term: string, article?: string, pos: string, answers: string[], hard: boolean }} Word
@@ -49,6 +52,7 @@ export const xpFor = (card) => (card.hard ? XP_HARD : XP_NORMAL);
 export function pickCard(state, words, today, index, seen) {
   const rand = seededRandom(hashString(`${today}#${index}`));
   const pick = (arr) => arr[Math.floor(rand() * arr.length)];
+  const pickNew = (arr) => pick(arr.slice(0, NEW_WORD_WINDOW));
   const known = (w) => Boolean(state.dictionary[w.id]);
   const unseen = (w) => !seen.includes(w.id);
   const last = seen[seen.length - 1];
@@ -63,13 +67,13 @@ export function pickCard(state, words, today, index, seen) {
   const isReviewSlot = !isHardSlot && index % REVIEW_EVERY === REVIEW_EVERY - 1;
 
   if (isHardSlot) {
-    if (freshHard.length) return card(freshHard[0], 'new');
+    if (freshHard.length) return card(pickNew(freshHard), 'new');
     const hardLearned = learnedUnseen.filter((w) => w.hard);
     if (hardLearned.length) return card(pick(hardLearned), 'review');
   }
   if (isReviewSlot && learnedUnseen.length) return card(pick(learnedUnseen), 'review');
-  if (freshRegular.length) return card(freshRegular[0], 'new');
-  if (freshHard.length) return card(freshHard[0], 'new');
+  if (freshRegular.length) return card(pickNew(freshRegular), 'new');
+  if (freshHard.length) return card(pickNew(freshHard), 'new');
   if (learnedUnseen.length) return card(pick(learnedUnseen), 'review');
   // Every word learned and already seen today: keep the run going with repeats.
   const pool = learned.filter((w) => w.id !== last);
