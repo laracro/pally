@@ -50,7 +50,10 @@ export const xpFor = (card) => (card.hard ? XP_HARD : XP_NORMAL);
  * @returns {Card|null}
  */
 export function pickCard(state, words, today, index, seen) {
-  const rand = seededRandom(hashString(`${today}#${index}`));
+  // Seeded by language too: the word lists run in parallel (casa, maison, …),
+  // so a shared seed would deal the same meanings in every language.
+  const lang = words[0]?.id.split(':')[0] ?? '';
+  const rand = seededRandom(hashString(`${lang}:${today}#${index}`));
   const pick = (arr) => arr[Math.floor(rand() * arr.length)];
   const pickNew = (arr) => pick(arr.slice(0, NEW_WORD_WINDOW));
   const known = (w) => Boolean(state.dictionary[w.id]);
