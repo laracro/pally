@@ -3,6 +3,7 @@
 
 import * as pt from './pt.js';
 import * as fr from './fr.js';
+import * as es from './es.js';
 
 const toWords = (langId, rows, hard) =>
   rows.map(([term, article, pos, answers]) => ({
@@ -31,6 +32,13 @@ export const LANGUAGES = {
     nativeName: 'Français',
     palette: { body: '#6b84f5', shade: '#4459c9', accent: '#ef5b6a' },
     words: build('fr', fr),
+  },
+  es: {
+    id: 'es',
+    name: 'Spanish',
+    nativeName: 'Español',
+    palette: { body: '#f07a5a', shade: '#c4533a', accent: '#2fa89c' },
+    words: build('es', es),
   },
 };
 
