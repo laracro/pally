@@ -31,7 +31,11 @@ On localhost a **dev bar** appears at the bottom with "Skip to tomorrow" and
 - **Pally evolves on XP**, with widening gaps: Hatchling 5, Sprout 40, Explorer 120,
   Scholar 300, Sage 600 (`src/core/levels.js`).
 - Once every word is learned, runs continue on reviews. One typo is forgiven on words of 4+ letters.
-- A given day always deals the same cards, so reloading doesn't reshuffle.
+- New words are picked by the day from the next 30 unlearned ones (`NEW_WORD_WINDOW`), so the
+  order changes daily while easier words still come first. A given day always deals the same
+  cards, so reloading doesn't reshuffle.
+- When a run ends you get a **result card** and a **Share result** button that copies a
+  spoiler-free summary (🟩 word, 🟪 hard word, 🟥 miss), or opens the share sheet on phones.
 - Your best run per language is tracked.
 
 ## Layout
