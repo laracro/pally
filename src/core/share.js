@@ -22,10 +22,10 @@ export function runSquares(cards) {
   return rows.join('\n');
 }
 
-/** "2026-12-03" → "3 Dec" */
-export function shortDate(dayKey) {
+/** "2026-12-03" → "3 Dec" (or "3 de dez." with locale 'pt-BR') */
+export function shortDate(dayKey, locale = 'en-GB') {
   const [y, m, d] = dayKey.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  return new Date(y, m - 1, d).toLocaleDateString(locale, { day: 'numeric', month: 'short' });
 }
 
 /**
@@ -40,12 +40,20 @@ export function sessionCards(session, words) {
   }));
 }
 
-export function buildShareText({ languageName, day, run, xp, cards, stageName, level, url }) {
+/** English wording; the UI passes its own for other languages (src/ui/i18n.js). */
+export const SHARE_LABELS_EN = {
+  locale: 'en-GB',
+  runLine: (run, xp) => `Run: ${run} correct · +${xp} XP`,
+  stageLine: (stage, level) => `Pally is ${/^[aeiou]/i.test(stage) ? 'an' : 'a'} ${stage} (Level ${level})`,
+  cta: (url) => `Can you beat it? ${url}`,
+};
+
+export function buildShareText({ languageName, day, run, xp, cards, stageName, level, url, labels = SHARE_LABELS_EN }) {
   return [
-    `Pally · ${languageName} · ${shortDate(day)}`,
-    `Run: ${run} correct · +${xp} XP`,
+    `Pally · ${languageName} · ${shortDate(day, labels.locale)}`,
+    labels.runLine(run, xp),
     runSquares(cards),
-    `Pally is ${/^[aeiou]/i.test(stageName) ? 'an' : 'a'} ${stageName} (Level ${level})`,
-    `Can you beat it? ${url}`,
+    labels.stageLine(stageName, level),
+    labels.cta(url),
   ].join('\n');
 }

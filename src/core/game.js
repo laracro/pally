@@ -24,7 +24,7 @@ export const XP_HARD = 3;
 export const NEW_WORD_WINDOW = 30;
 
 /**
- * @typedef {{ id: string, term: string, article?: string, pos: string, answers: string[], hard: boolean }} Word
+ * @typedef {{ id: string, term: string, article?: string, pos: string, answers: string[], hard: boolean, answerLang?: string }} Word  (answerLang: language of the answers, 'en' if unset)
  * @typedef {{ wordId: string, kind: 'new'|'review', hard: boolean }} Card
  * @typedef {{ day: string, status: 'playing'|'locked'|'complete', index: number,
  *             current: Card|null, seen: string[], xp: number,
@@ -132,7 +132,7 @@ export function submitAnswer(state, words, input, today) {
   const card = currentCard(state, words);
   if (!card) return { state, outcome: null };
 
-  const check = checkAnswer(input, card.word.answers);
+  const check = checkAnswer(input, card.word.answers, card.word.answerLang);
   const streak = updateStreak(state.streak, today);
 
   if (check.result === 'wrong') {
