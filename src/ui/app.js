@@ -7,6 +7,10 @@ import { stageProgress, STAGES } from '../core/levels.js';
 import { ensureSession, currentCard, submitAnswer, currentStreak, wordCount, XP_HARD } from '../core/game.js';
 import { loadAppState, saveAppState, createAppState } from '../storage.js';
 import { renderPally } from './pally.js';
+import { buildShareText, cardKind, sessionCards, shortDate, MAX_SQUARES } from '../core/share.js';
+import {
+  isLeaderboardEnabled, fetchLeaderboard, submitScore, cleanNickname, NICKNAME_MAX,
+} from '../leaderboard.js';
 
 const root = document.getElementById('app');
 const params = new URLSearchParams(location.search);
@@ -100,6 +104,8 @@ function render() {
         ${renderCardArea()}
       </section>
 
+      ${isLeaderboardEnabled() ? `<section class="panel board-panel" id="board-panel" aria-live="polite">${boardHtml()}</section>` : ''}
+
       <section class="panel dictionary-panel">
         <div class="section-head">
           <h2>Your ${esc(L.name)} dictionary</h2>
@@ -169,9 +175,11 @@ function renderCardArea() {
         ${word.answers.length > 1 ? `<div class="also">also: ${word.answers.slice(1).map(esc).join(', ')}</div>` : ''}
       </div>
       <p class="rest-note">
-        Today’s run: <strong>${plural(run, 'correct answer')}</strong>, +${session.xp} XP${record ? ' · your best yet!' : ''}.<br/>
+        Today’s run: <strong>${plural(run, 'correct answer')}</strong>, +${session.xp} XP${record ? '. Your best yet!' : '.'}<br/>
         Pally needs a rest. Try again tomorrow.
       </p>
+      ${resultCardHtml()}
+      <button class="primary share-button" data-action="share">Share result</button>
       ${countdownHtml('Back in')}`;
   }
 
@@ -199,6 +207,97 @@ function renderCardArea() {
     <p class="hint">Keep going as long as you can. One wrong answer ends today’s run.</p>`;
 }
 
+/** The run as a card: what the shared text shows, drawn for the app. */
+function resultCardHtml() {
+  const S = langState();
+  const L = lang();
+  const prog = stageProgress(S.xp);
+  const cards = sessionCards(S.session, L.words);
+  const shown = cards.slice(-MAX_SQUARES);
+  const hidden = cards.length - shown.length;
+  const tile = (c, i) => `<span class="tile ${cardKind(c)}" style="--i:${i}"></span>`;
+  const run = S.session.index;
+  return `
+    <figure class="result-card" aria-label="Today's result">
+      <div class="rc-head"><span>Pally · ${esc(L.name)}</span><span>${esc(shortDate(S.session.day))}</span></div>
+      <div class="rc-main">
+        <div class="rc-pally" aria-hidden="true">${renderPally(prog.index, L.palette, '')}</div>
+        <div>
+          <div class="rc-run">${run}</div>
+          <div class="rc-label">${run === 1 ? 'correct answer' : 'correct in a row'}</div>
+          <div class="rc-sub">+${S.session.xp} XP · ${esc(prog.stage.name)}, level ${prog.index + 1}</div>
+        </div>
+      </div>
+      <div class="rc-tiles" role="img" aria-label="${plural(run, 'correct answer')}, then a miss">
+        ${hidden ? `<span class="rc-more">+${hidden}</span>` : ''}${shown.map(tile).join('')}
+      </div>
+      <figcaption class="rc-key">
+        <span><span class="tile correct"></span>word</span>
+        <span><span class="tile hard"></span>hard word</span>
+        <span><span class="tile miss"></span>miss</span>
+      </figcaption>
+    </figure>`;
+}
+
+function shareText() {
+  const S = langState();
+  const prog = stageProgress(S.xp);
+  return buildShareText({
+    languageName: lang().name,
+    day: S.session.day,
+    run: S.session.index,
+    xp: S.session.xp,
+    cards: sessionCards(S.session, lang().words),
+    stageName: prog.stage.name,
+    level: prog.index + 1,
+    url: location.origin + location.pathname,
+  });
+}
+
+/** Phones get the share sheet; everything else copies to the clipboard. */
+async function shareResult(button) {
+  const text = shareText();
+  const usesShareSheet = navigator.share && matchMedia('(pointer: coarse)').matches;
+  try {
+    if (usesShareSheet) {
+      await navigator.share({ text });
+      return;
+    }
+    await copyText(text);
+    flashButton(button, 'Copied! Paste it anywhere');
+  } catch (err) {
+    if (err?.name === 'AbortError') return; // closed the share sheet
+    flashButton(button, 'Couldn’t copy on this browser');
+  }
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // Older or embedded browsers: copy through a hidden text box.
+    const box = document.createElement('textarea');
+    box.value = text;
+    box.setAttribute('readonly', '');
+    box.style.cssText = 'position:fixed;opacity:0;';
+    document.body.append(box);
+    box.select();
+    const ok = document.execCommand('copy');
+    box.remove();
+    if (!ok) throw new Error('copy failed');
+  }
+}
+
+function flashButton(button, message) {
+  const original = button.textContent;
+  button.textContent = message;
+  button.disabled = true;
+  setTimeout(() => {
+    button.textContent = original;
+    button.disabled = false;
+  }, 2500);
+}
+
 function countdownHtml(label) {
   return `<div class="countdown">${label} <strong data-countdown>${formatCountdown(msUntilNextDay())}</strong></div>`;
 }
@@ -217,9 +316,106 @@ function renderDictionary() {
   </ul>`;
 }
 
+// ---------- Leaderboard ----------
+// The board panel updates on its own (updateBoard) so network responses never
+// re-render the flashcard while someone is typing an answer.
+
+let board = { status: 'idle', rows: [], language: null };
+let editingNickname = false;
+let syncTimer = null;
+
+function boardHtml() {
+  const L = lang();
+  const nick = app.player.nickname;
+  const head = `<div class="section-head"><h2>Leaderboard</h2><span class="muted">Best run · ${esc(L.name)}</span></div>`;
+
+  const you = !nick || editingNickname
+    ? `<form id="nickname-form" class="nickname-form" autocomplete="off">
+         <label for="nickname" class="sr-only">Nickname</label>
+         <input id="nickname" name="nickname" maxlength="${NICKNAME_MAX}" placeholder="Pick a nickname"
+           value="${esc(nick)}" spellcheck="false" />
+         <button class="primary" type="submit">${nick ? 'Save' : 'Join'}</button>
+       </form>
+       ${nick ? '' : '<p class="muted small">Join to put your best run in each language on the board.</p>'}`
+    : `<p class="playing-as">Playing as <strong>${esc(nick)}</strong>
+         <button class="link-button" data-action="edit-nickname">change</button></p>`;
+
+  let list;
+  const sameLang = board.language === app.activeLanguage;
+  if (sameLang && board.rows.length) {
+    list = `<ol class="board-list">${board.rows
+      .map((r, i) => `<li class="${nick && r.nickname === nick ? 'me' : ''}">
+          <span class="rank">${i + 1}</span><span class="name">${esc(r.nickname)}</span>
+          <span class="score">${r.best_run}</span></li>`)
+      .join('')}</ol>`;
+  } else if (board.status === 'error') {
+    list = '<p class="muted">Couldn’t load the leaderboard. Check your connection.</p>';
+  } else if (board.status === 'ready' && sameLang) {
+    list = '<p class="muted">No scores yet. Be the first!</p>';
+  } else {
+    list = '<p class="muted">Loading…</p>';
+  }
+  return head + you + list;
+}
+
+function updateBoard() {
+  const el = root.querySelector('#board-panel');
+  if (el) el.innerHTML = boardHtml();
+}
+
+async function loadBoard() {
+  if (!isLeaderboardEnabled()) return;
+  const language = app.activeLanguage;
+  board = { ...board, status: 'loading' };
+  if (board.language !== language) board = { status: 'loading', rows: [], language };
+  updateBoard();
+  try {
+    const rows = await fetchLeaderboard(language);
+    if (language !== app.activeLanguage) return;
+    board = { status: 'ready', rows, language };
+  } catch (err) {
+    console.warn(err);
+    board = { ...board, status: 'error' };
+  }
+  updateBoard();
+}
+
+/** Sends a language's best run if it beats what the board already has. */
+async function syncScore(langId = app.activeLanguage) {
+  if (!isLeaderboardEnabled() || !app.player.nickname) return;
+  const best = app.languages[langId].bestRun;
+  if (!best || best <= (app.submitted?.[langId] || 0)) return;
+  try {
+    await submitScore({ playerId: app.player.id, nickname: app.player.nickname, language: langId, bestRun: best });
+    app = { ...app, submitted: { ...app.submitted, [langId]: best } };
+    saveAppState(app);
+    if (langId === app.activeLanguage) loadBoard();
+  } catch (err) {
+    console.warn(err);
+  }
+}
+
+function scheduleSync() {
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => syncScore(), 2500);
+}
+
 // ---------- Events ----------
 
 root.addEventListener('submit', (e) => {
+  if (e.target.id === 'nickname-form') {
+    e.preventDefault();
+    const nickname = cleanNickname(e.target.nickname.value);
+    if (!nickname) return;
+    // A new nickname resubmits every language so the board shows the new name.
+    app = { ...app, player: { ...app.player, nickname }, submitted: {} };
+    saveAppState(app);
+    editingNickname = false;
+    updateBoard();
+    LANGUAGE_IDS.forEach((id) => syncScore(id));
+    loadBoard();
+    return;
+  }
   if (e.target.id !== 'answer-form') return;
   e.preventDefault();
   const input = e.target.answer.value;
@@ -228,6 +424,8 @@ root.addEventListener('submit', (e) => {
   setLangState(state);
   feedback = outcome && outcome.result !== 'wrong' ? outcome : null;
   render();
+  if (outcome?.result === 'wrong') syncScore();
+  else scheduleSync();
 });
 
 root.addEventListener('click', (e) => {
@@ -238,7 +436,17 @@ root.addEventListener('click', (e) => {
       app = { ...app, activeLanguage: el.dataset.lang };
       feedback = null;
       refreshSession();
-      break;
+      render();
+      loadBoard();
+      return;
+    case 'share':
+      shareResult(el);
+      return;
+    case 'edit-nickname':
+      editingNickname = true;
+      updateBoard();
+      root.querySelector('#nickname')?.focus();
+      return;
     case 'next':
       feedback = null;
       break;
@@ -271,3 +479,6 @@ setInterval(() => {
 
 refreshSession();
 render();
+loadBoard();
+// Catch up on any best runs that couldn't be sent earlier (e.g. while offline).
+LANGUAGE_IDS.forEach((id) => syncScore(id));
